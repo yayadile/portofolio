@@ -11,7 +11,7 @@
 
   {% with gallery=project.images.all %}
   <div class="gallery">
-    <div class="duo frame detail-img" id="detail-main">
+    <div class="frame detail-img" id="detail-main">
       {% if project.image %}
         <img src="{{ project.image.url }}" alt="{{ project.title }}" id="detail-main-img">
       {% elif gallery %}
