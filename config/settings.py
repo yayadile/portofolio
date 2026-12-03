@@ -33,6 +33,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'portfolio',
+    'cloudinary_storage',
+    'cloudinary',
 ]
 
 MIDDLEWARE = [
@@ -130,10 +132,20 @@ STORAGES = {
     },
 }
 
-
-# Uploads (foto profil & gambar project dari admin)
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Kalau env Cloudinary diset (Vercel), media pindah ke Cloudinary.
+# Lokal tanpa env ini tetap pakai folder media/ seperti biasa.
+if os.environ.get('CLOUDINARY_CLOUD_NAME'):
+    STORAGES['default'] = {
+        'BACKEND': 'cloudinary_storage.storage.MediaCloudinaryStorage',
+    }
+    CLOUDINARY_STORAGE = {
+        'CLOUD_NAME': os.environ['CLOUDINARY_CLOUD_NAME'],
+        'API_KEY': os.environ['CLOUDINARY_API_KEY'],
+        'API_SECRET': os.environ['CLOUDINARY_API_SECRET'],
+    }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
