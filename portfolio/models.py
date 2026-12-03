@@ -94,7 +94,9 @@ class Project(models.Model):
         """
         if self.image:
             return self.image
-        first = self.images.first()
+        # Pakai `.all()` (bukan `.first()`) supaya kalau sudah di-prefetch,
+        # Django tidak query ulang per project.
+        first = next(iter(self.images.all()), None)
         return first.image if first else None
 
 

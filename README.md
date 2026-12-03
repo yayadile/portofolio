@@ -51,7 +51,7 @@ Ada toggle **ID / EN** di navbar. Cara kerjanya:
   (mis. `about_en`, `description_en`). **Kalau dikosongkan, otomatis fallback ke bahasa Indonesia** — jadi nggak wajib diisi semua.
 - **String UI** (menu, judul section, tombol): semuanya di satu file `portfolio/lang.py`, format kamus `{'id': ..., 'en': ...}`.
   Tinggal edit file itu kalau mau nambah/ubah teks.
-- Bahasa pilihan disimpan di session pengunjung (`/lang/id/` atau `/lang/en/`), default Indonesia.
+- Bahasa pilihan disimpan di cookie pengunjung (`lang=id` / `lang=en`), default Indonesia. Ganti bahasa tidak menyentuh database, jadi instan.
 
 ## Struktur
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static lang_tags %}
+{% load static lang_tags media_tags %}
 {% block title %}{{ profile.display_name|default:"PORTFOLIO" }} — {% pick profile 'headline' %}{% endblock %}
 {% block content %}
 
@@ -56,7 +56,10 @@
     <article class="card {% cycle 'card-white' 'card-blue' %}">
       <a class="card-img duo" href="{% url 'project_detail' p.slug %}">
         {% if p.cover %}
-          <img src="{{ p.cover.url }}" alt="{{ p.title }}">
+          <img src="{{ p.cover.url|cdn:800 }}"
+               srcset="{{ p.cover.url|cdn:480 }} 480w, {{ p.cover.url|cdn:800 }} 800w, {{ p.cover.url|cdn:1200 }} 1200w"
+               sizes="(max-width: 760px) 100vw, (max-width: 1080px) 50vw, 340px"
+               alt="{{ p.title }}" loading="lazy" decoding="async">
         {% else %}
           <span class="card-placeholder" aria-hidden="true">{{ p.title }}</span>
           <span class="sr-only">{% t 'no_image' %}</span>

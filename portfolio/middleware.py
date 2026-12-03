@@ -1,4 +1,4 @@
-"""Baca bahasa pilihan dari session, taruh di request.LANG ('id' default)."""
+"""Baca bahasa pilihan dari cookie, taruh di request.LANG ('id' default)."""
 
 
 class LanguageMiddleware:
@@ -6,6 +6,6 @@ class LanguageMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        lang = request.session.get('lang', 'id')
+        lang = request.COOKIES.get('lang', 'id')
         request.LANG = lang if lang in ('id', 'en') else 'id'
         return self.get_response(request)
