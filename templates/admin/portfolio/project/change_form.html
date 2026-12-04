@@ -1,0 +1,13 @@
+{% extends "admin/change_form.html" %}
+{% load i18n admin_urls %}
+
+{% block object-tools-items %}
+  {{ block.super }}
+  {% if original %}
+  <li>
+    <a href="{% url 'admin:portfolio_project_batch_upload' original.pk|admin_urlquote %}" class="historylink">
+      {% translate 'Upload gambar batch' %}
+    </a>
+  </li>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,226 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static admin_urls admin_filters %}
+
+{% block title %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  .batch-upload-intro { max-width: 46rem; }
+  .batch-dropzone {
+    border: 2px dashed #999;
+    border-radius: 8px;
+    padding: 2rem 1.5rem;
+    text-align: center;
+    background: #f8f8f8;
+    transition: border-color .15s, background .15s;
+    cursor: pointer;
+  }
+  .batch-dropzone.dragover { border-color: #79aec8; background: #eef7fb; }
+  .batch-dropzone p { margin: .4rem 0; }
+  .batch-dropzone .hint { color: #666; font-size: .8125rem; }
+  #batch-file-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .5rem; }
+  #batch-file-list li {
+    display: flex; align-items: center; gap: .75rem;
+    border: 1px solid #ddd; border-radius: 6px; padding: .5rem .75rem; background: #fff;
+  }
+  #batch-file-list li.too-big { border-color: #ba2121; background: #fff3f3; }
+  #batch-file-list img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; }
+  #batch-file-list .file-meta { min-width: 0; flex: 1; }
+  #batch-file-list .file-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #batch-file-list .file-size { color: #666; font-size: .75rem; }
+  #batch-file-list li.too-big .file-size { color: #ba2121; font-weight: bold; }
+  #batch-file-list .file-status { flex: none; font-size: .75rem; color: #666; }
+  #batch-file-list li.too-big .file-status { color: #ba2121; font-weight: bold; }
+  #batch-file-list .file-remove {
+    flex: none; border: 0; background: transparent; color: #666;
+    font-size: 1.1rem; line-height: 1; cursor: pointer; padding: .25rem;
+  }
+  #batch-file-list .file-remove:hover { color: #ba2121; }
+  #batch-error { color: #ba2121; font-weight: bold; }
+  .batch-actions { margin-top: 1.25rem; display: flex; gap: .75rem; align-items: center; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<ol class="breadcrumbs">
+<li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+<li><a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a></li>
+<li><a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a></li>
+<li><a href="{% url opts|admin_urlname:'change' original.pk|admin_urlquote %}">{{ original|to_object_display_value|truncatewords:"18" }}</a></li>
+<li aria-current="page">{% translate 'Upload gambar batch' %}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="batch-upload-intro">
+    <p>
+      {% blocktranslate with name=project.title %}Pilih banyak gambar sekaligus buat galeri <strong>{{ name }}</strong>. Nggak perlu upload satu-satu.{% endblocktranslate %}
+    </p>
+    <p class="hint" style="color:#666;">{% translate 'Maksimal 2.5 MB per gambar. Format: JPG, PNG, WebP, GIF, atau SVG.' %}</p>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" id="batch-upload-form" novalidate>
+    {% csrf_token %}
+
+    <div class="batch-dropzone" id="batch-dropzone" tabindex="0" role="button"
+         aria-label="{% translate 'Pilih atau taruh gambar di sini' %}">
+      <p><strong>{% translate 'Tarik gambar ke sini, atau klik buat pilih file' %}</strong></p>
+      <p class="hint">{% translate 'Boleh lebih dari satu file. Ctrl/Cmd + klik buat pilih banyak.' %}</p>
+      <p>
+        <span class="button">{% translate 'Pilih gambar' %}</span>
+      </p>
+      {{ form.images }}
+    </div>
+    {% if form.images.errors %}
+      <ul class="errorlist">{{ form.images.errors }}</ul>
+    {% endif %}
+
+    <p id="batch-error" hidden></p>
+    <ul id="batch-file-list"></ul>
+
+    <div class="batch-actions">
+      <input type="submit" value="{% translate 'Upload' %}" class="default" id="batch-submit" disabled>
+      <a href="{% url opts|admin_urlname:'change' original.pk|admin_urlquote %}" class="button cancel-link">{% translate 'Kembali ke project' %}</a>
+      <span id="batch-count" style="color:#666;"></span>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  // Sinkron dengan portfolio.forms.MAX_IMAGE_SIZE (2.5 MB).
+  var MAX_BYTES = {{ max_image_size }};
+  var input = document.getElementById('id_images');
+  var dropzone = document.getElementById('batch-dropzone');
+  var listEl = document.getElementById('batch-file-list');
+  var errorEl = document.getElementById('batch-error');
+  var submitBtn = document.getElementById('batch-submit');
+  var countEl = document.getElementById('batch-count');
+  var form = document.getElementById('batch-upload-form');
+  var files = [];
+
+  function fmtSize(bytes) {
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  function render() {
+    listEl.innerHTML = '';
+    var tooBig = 0;
+    var total = 0;
+
+    files.forEach(function (f, idx) {
+      var big = f.size > MAX_BYTES;
+      if (big) tooBig++;
+      total += f.size;
+
+      var li = document.createElement('li');
+      if (big) li.className = 'too-big';
+
+      var img = document.createElement('img');
+      img.alt = '';
+      if (f.type.indexOf('image/') === 0) {
+        img.src = URL.createObjectURL(f);
+        img.onload = function () { URL.revokeObjectURL(img.src); };
+      }
+      li.appendChild(img);
+
+      var meta = document.createElement('div');
+      meta.className = 'file-meta';
+      var name = document.createElement('span');
+      name.className = 'file-name';
+      name.textContent = f.name;
+      name.title = f.name;
+      var size = document.createElement('span');
+      size.className = 'file-size';
+      size.textContent = fmtSize(f.size) + (big ? ' — kelebihan batas' : '');
+      meta.appendChild(name);
+      meta.appendChild(size);
+      li.appendChild(meta);
+
+      var status = document.createElement('span');
+      status.className = 'file-status';
+      status.textContent = big ? '✕ Terlalu besar' : '✓ Siap';
+      li.appendChild(status);
+
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'file-remove';
+      remove.setAttribute('aria-label', 'Hapus ' + f.name);
+      remove.textContent = '×';
+      remove.addEventListener('click', function () {
+        files.splice(idx, 1);
+        render();
+      });
+      li.appendChild(remove);
+
+      listEl.appendChild(li);
+    });
+
+    if (tooBig > 0) {
+      errorEl.hidden = false;
+      errorEl.textContent = tooBig + ' file melebihi 2.5 MB. Hapus atau compress dulu sebelum upload.';
+    } else {
+      errorEl.hidden = true;
+      errorEl.textContent = '';
+    }
+
+    submitBtn.disabled = files.length === 0 || tooBig > 0;
+    countEl.textContent = files.length
+      ? files.length + ' gambar dipilih (' + fmtSize(total) + ')'
+      : '';
+  }
+
+  function addFiles(fileList) {
+    for (var i = 0; i < fileList.length; i++) {
+      files.push(fileList[i]);
+    }
+    render();
+  }
+
+  // input multiple sudah menangani pemilihan; sinkronkan ke array lokal.
+  input.addEventListener('change', function () {
+    addFiles(input.files);
+    input.value = '';  // supaya file yang sama bisa dipilih lagi
+  });
+
+  dropzone.addEventListener('click', function (e) {
+    if (e.target !== input) input.click();
+  });
+  dropzone.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+  });
+
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+  });
+
+  form.addEventListener('submit', function (e) {
+    if (files.length === 0) { e.preventDefault(); return; }
+    for (var i = 0; i < files.length; i++) {
+      if (files[i].size > MAX_BYTES) { e.preventDefault(); return; }
+    }
+    submitBtn.disabled = true;
+    submitBtn.value = 'Mengupload…';
+  });
+
+  render();
+})();
+</script>
+{% endblock %}
