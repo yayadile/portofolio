@@ -60,7 +60,7 @@
     <p class="hint" style="color:#666;">{% translate 'Maksimal 2.5 MB per gambar. Format: JPG, PNG, WebP, GIF, atau SVG.' %}</p>
   </div>
 
-  <form method="post" enctype="multipart/form-data" id="batch-upload-form" novalidate>
+  <form method="post" enctype="multipart/form-data" id="batch-upload-form">
     {% csrf_token %}
 
     <div class="batch-dropzone" id="batch-dropzone" tabindex="0" role="button"
@@ -99,19 +99,37 @@
   var submitBtn = document.getElementById('batch-submit');
   var countEl = document.getElementById('batch-count');
   var form = document.getElementById('batch-upload-form');
-  var files = [];
+  // Desain: <input type="file"> native adalah SATU-SATUNYA sumber kebenaran.
+  // File yang dipilih tidak pernah dihapus dari input, jadi preview = yang
+  // terkirim saat submit. DataTransfer hanya dipakai untuk operasi append
+  // (drag & drop) dan hapus per-file.
+  var canTransfer = typeof DataTransfer !== 'undefined';
 
   function fmtSize(bytes) {
     if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
     return Math.max(1, Math.round(bytes / 1024)) + ' KB';
   }
 
+  function replaceFiles(newList) {
+    if (!canTransfer) return false;
+    var dt = new DataTransfer();
+    newList.forEach(function (f) { dt.items.add(f); });
+    input.files = dt.files;
+    return true;
+  }
+
   function render() {
+    var current = input.files;
+    var count = current.length;
     listEl.innerHTML = '';
     var tooBig = 0;
     var total = 0;
 
-    files.forEach(function (f, idx) {
+    for (var i = 0; i < current.length; i++) {
+      renderOne(current[i], i, current.length);
+    }
+
+    function renderOne(f, idx, count) {
       var big = f.size > MAX_BYTES;
       if (big) tooBig++;
       total += f.size;
@@ -145,19 +163,22 @@
       status.textContent = big ? '✕ Terlalu besar' : '✓ Siap';
       li.appendChild(status);
 
-      var remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'file-remove';
-      remove.setAttribute('aria-label', 'Hapus ' + f.name);
-      remove.textContent = '×';
-      remove.addEventListener('click', function () {
-        files.splice(idx, 1);
-        render();
-      });
-      li.appendChild(remove);
+      if (canTransfer) {
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'file-remove';
+        remove.setAttribute('aria-label', 'Hapus ' + f.name);
+        remove.textContent = '×';
+        remove.addEventListener('click', function () {
+          var list = Array.prototype.slice.call(input.files);
+          list.splice(idx, 1);
+          if (replaceFiles(list)) render();
+        });
+        li.appendChild(remove);
+      }
 
       listEl.appendChild(li);
-    });
+    }
 
     if (tooBig > 0) {
       errorEl.hidden = false;
@@ -167,24 +188,14 @@
       errorEl.textContent = '';
     }
 
-    submitBtn.disabled = files.length === 0 || tooBig > 0;
-    countEl.textContent = files.length
-      ? files.length + ' gambar dipilih (' + fmtSize(total) + ')'
+    submitBtn.disabled = count === 0 || tooBig > 0;
+    countEl.textContent = count
+      ? count + ' gambar dipilih (' + fmtSize(total) + ')'
       : '';
   }
 
-  function addFiles(fileList) {
-    for (var i = 0; i < fileList.length; i++) {
-      files.push(fileList[i]);
-    }
-    render();
-  }
-
-  // input multiple sudah menangani pemilihan; sinkronkan ke array lokal.
-  input.addEventListener('change', function () {
-    addFiles(input.files);
-    input.value = '';  // supaya file yang sama bisa dipilih lagi
-  });
+  // File dipilih lewat dialog: input sudah menyimpan file-nya, cukup render ulang.
+  input.addEventListener('change', render);
 
   dropzone.addEventListener('click', function (e) {
     if (e.target !== input) input.click();
@@ -208,13 +219,24 @@
     });
   });
   dropzone.addEventListener('drop', function (e) {
-    if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+    if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+    if (!canTransfer) {
+      errorEl.hidden = false;
+      errorEl.textContent = 'Browser ini nggak mendukung drag & drop — pakai tombol "Pilih gambar".';
+      return;
+    }
+    var list = Array.prototype.slice.call(input.files);
+    for (var i = 0; i < e.dataTransfer.files.length; i++) {
+      list.push(e.dataTransfer.files[i]);
+    }
+    if (replaceFiles(list)) render();
   });
 
   form.addEventListener('submit', function (e) {
-    if (files.length === 0) { e.preventDefault(); return; }
-    for (var i = 0; i < files.length; i++) {
-      if (files[i].size > MAX_BYTES) { e.preventDefault(); return; }
+    var current = input.files;
+    if (current.length === 0) { e.preventDefault(); return; }
+    for (var i = 0; i < current.length; i++) {
+      if (current[i].size > MAX_BYTES) { e.preventDefault(); return; }
     }
     submitBtn.disabled = true;
     submitBtn.value = 'Mengupload…';
